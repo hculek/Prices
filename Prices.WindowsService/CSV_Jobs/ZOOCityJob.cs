@@ -1,12 +1,12 @@
-﻿using HtmlAgilityPack;
+﻿using CsvHelper;
+using HtmlAgilityPack;
 using Microsoft.Extensions.Logging;
 using Prices.WindowsService.Helpers;
 using Prices.WindowsService.POCO;
 using System;
-using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+
 
 namespace Prices.WindowsService.CSV_Jobs
 {
@@ -50,34 +50,32 @@ namespace Prices.WindowsService.CSV_Jobs
                         if (downloadHref != null)
                         {
                             await using var stream = await _httpClient.GetStreamAsync(downloadHref);
-                            using var reader = new StreamReader(stream);
+                            using var reader = CsvReader.Create(stream);
 
-                            await reader.ReadLineAsync();
+                            await reader.ReadAsync();
 
-                            string? line;
-
-                            while ((line = await reader.ReadLineAsync()) != null)
+                            while (await reader.ReadAsync())
                             {
-                                if (String.IsNullOrWhiteSpace(line) || line.Contains("nedostupno"))
+                                var availability = reader.GetString(11);
+
+                                if (availability.ToString().Contains("nedostupno"))
                                 {
                                     continue;
                                 }
 
-                                var columns = SplitLineHelper(line);
-
-                                string barcode = columns[9];
-                                decimal price = !String.IsNullOrEmpty(columns[6]) ? ProductHelpers.ExtractDecimal(columns[6]) : ProductHelpers.ExtractDecimal(columns[5]);
+                                string barcode = reader.GetString(9);
+                                decimal price = !String.IsNullOrEmpty(reader.GetString(6)) ? ProductHelpers.ExtractDecimal(reader.GetString(6)) : ProductHelpers.ExtractDecimal(reader.GetString(5));
 
                                 if (!String.IsNullOrEmpty(barcode))
                                 {
                                     ProductPOCO product = new ProductPOCO();
                                     product.retailerID = store.retailerID;
                                     product.unitID = store.unitID;
-                                    product.productName = columns[0];
-                                    product.measureValue = 0;  //ProductHelpers.ExtractDouble(columns[3]);
-                                    product.measureUnit = columns[3];
+                                    product.productName = reader.GetString(0);
+                                    product.measureValue = 0;
+                                    product.measureUnit = reader.GetString(3);
                                     product.price = price;
-                                    product.pricePerMeasure = ProductHelpers.ToDecimal(columns[4]);
+                                    product.pricePerMeasure = ProductHelpers.ToDecimal(reader.GetString(4));
                                     product.barcode = barcode;
                                     product.lastUpdate = lastUpdate;
 
@@ -104,46 +102,6 @@ namespace Prices.WindowsService.CSV_Jobs
             {
                 _logger.LogError(ex.Message);
             }
-        }
-
-        private string[] SplitLineHelper(string line) 
-        {
-            try
-            {
-                int commaCount = 0;
-
-                foreach (var character in line)
-                {
-                    if (character == ',')
-                    {
-                        commaCount++;
-                    }
-                }
-
-                if (commaCount == 11)
-                {
-                    return line.Split(',');
-                }
-                else
-                {
-                    var firstOccurence = line.IndexOf(',');
-
-                    line.Remove(firstOccurence, 1).Insert(firstOccurence, ".");
-
-                    var result = line.Split(",");
-
-                    result[0].Replace('.', ',');
-
-                    return result;
-                }
-
-            }
-            catch (Exception ex)
-            {
-
-                throw;
-            }
-            
         }
     }
 }

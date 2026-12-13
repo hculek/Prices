@@ -47,7 +47,7 @@ namespace Prices.WindowsService
                 services.AddHostedService<KonzumJob>(); //OK
                 services.AddHostedService<KTCJob>(); //OK
                 //services.AddHostedService<PlodineJob>();
-                //services.AddHostedService<ZOOCityJob>(); //WIP
+                services.AddHostedService<ZOOCityJob>(); //OK
 
                 #endregion hosted services
 
