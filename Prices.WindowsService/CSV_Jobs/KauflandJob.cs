@@ -28,28 +28,71 @@ namespace Prices.WindowsService.CSV_Jobs
 
                 List<RetailerBusinessUnitPOCO> stores = await GetStoresAsync(retailerData.retailerId);
 
-                List<ImportLog> importLogs = new List<ImportLog>();
+
 
                 if (stores.Any())
                 {
                     var storesDownloads = await GetStoresDownloadsAsync();
 
+                    List<ImportLog> importLogs = new List<ImportLog>();
+                    List<ProductPOCO> products = new List<ProductPOCO>();
+                    DateTime lastUpdate = ProductHelpers.TodayAsLastUpdate();
+
                     foreach (var store in stores)
                     {
-                        var storeDownloads = storesDownloads.Where(x => x.label.StartsWith(store.filename, StringComparison.InvariantCultureIgnoreCase)).TakeLast(_downloadDays);
+                        var storeDownloads = storesDownloads.Where(x => x.label.StartsWith(store.filenameLookup, StringComparison.InvariantCultureIgnoreCase)).TakeLast(_downloadDays);
 
                         string downloadUrl = ExtractTodaysDownloadUrl(storeDownloads);
 
                         if (!string.IsNullOrEmpty(downloadUrl))
                         {
-                            await DownloadCSVAsync(_baseUrl + downloadUrl, store.retailerID, store.unitID, retailerData.csvDirectory);
+                            //await DownloadCSVAsync(_baseUrl + downloadUrl, store.retailerID, store.unitID, retailerData.csvDirectory);
+
+                            await using var stream = await _httpClient.GetStreamAsync(_baseUrl + downloadUrl);
+                            using var reader = new StreamReader(stream);
+
+                            await reader.ReadLineAsync();
+
+                            string? line;
+
+                            while ((line = await reader.ReadLineAsync()) != null)
+                            {
+                                if (String.IsNullOrWhiteSpace(line))
+                                {
+                                    continue;
+                                }
+
+                                var columns = line.Split('\t');
+
+                                string barcode = columns[13];
+
+                                if (!String.IsNullOrEmpty(barcode))
+                                {
+                                    string pricePerMeasure = !String.IsNullOrEmpty(columns[9]) ? columns[9] : "0";
+
+                                    ProductPOCO product = new ProductPOCO();
+                                    product.retailerID = store.retailerID;
+                                    product.unitID = store.unitID;
+                                    product.productName = columns[0];
+                                    product.measureValue = ProductHelpers.ToDouble(columns[3], true);
+                                    product.measureUnit = columns[4];
+                                    product.price = ProductHelpers.ToDecimal(columns[5], true);
+                                    product.pricePerMeasure = ProductHelpers.ToDecimal(pricePerMeasure, true);
+                                    product.barcode = barcode;
+                                    product.lastUpdate = lastUpdate;
+
+                                    products.Add(product);
+                                }
+                            }
 
                             importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID });
                         }
                     }
 
-                    if (importLogs.Any())
+                    if (products.Any())
                     {
+                        await InsertData(products, "ext_pricelist_kaufland");
+
                         await InsertImportLogs(importLogs);
                         SetSleepMinutes(1440);
                     }

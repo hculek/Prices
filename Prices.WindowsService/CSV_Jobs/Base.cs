@@ -18,9 +18,9 @@ namespace Prices.WindowsService.CSV_Jobs
 
         private readonly ILogger<T> _logger;
         private readonly HtmlWeb _HtmlAgilityWeb;
-        private readonly IDbConnectionFactory _dbConnectionFactory;
+        protected readonly IDbConnectionFactory _dbConnectionFactory;
         private readonly RetailersHelper _retailersHelper;
-        private readonly HttpClient _httpClient;
+        protected readonly HttpClient _httpClient;
         public Base(ILogger<T> Logger, BaseJobDependencies dependencies)
         {
             _jobName = typeof(T).Name;
@@ -118,10 +118,9 @@ namespace Prices.WindowsService.CSV_Jobs
                 {
                     string query = @"SELECT 
                                         u.retailer_id, 
-                                        u.unit_id, 
-                                        u.lookup, 
-                                        u.filename
-                                    from crm.retailer_business_unit_data u
+                                        u.unit_id,
+                                        u.filename_lookup
+                                    from lkp_retailer_business_unit_data u
                                     where u.is_active = true
                                     and u.retailer_id = @retailerID";
 
@@ -139,8 +138,7 @@ namespace Prices.WindowsService.CSV_Jobs
                                 {
                                     retailerID = reader.GetInt32(reader.GetOrdinal("retailer_id")),
                                     unitID = reader.GetInt32(reader.GetOrdinal("unit_id")),
-                                    lookup = reader.GetValue(reader.GetOrdinal("lookup")) as string,
-                                    filename = reader.GetValue(reader.GetOrdinal("filename")) as string
+                                    filenameLookup = reader.GetValue(reader.GetOrdinal("filename_lookup")) as string
                                 });
                             }
                         }
@@ -153,6 +151,70 @@ namespace Prices.WindowsService.CSV_Jobs
             }
            
             return result;
+        }
+
+
+        protected async Task InsertData(List<ProductPOCO> products, string tableName)
+        {
+            try
+            {
+                await using (NpgsqlConnection conn = _dbConnectionFactory.CreateConnection())
+                {
+                    await conn.OpenAsync();
+
+                    await using (NpgsqlTransaction transaction = await conn.BeginTransactionAsync())
+                    {
+                        await using (NpgsqlCommand cmdTruncate = new NpgsqlCommand($@"TRUNCATE TABLE {tableName};", conn, transaction))
+                        {
+                            await cmdTruncate.ExecuteNonQueryAsync();
+                        }
+
+                        await using (NpgsqlCommand cmdInsert = new NpgsqlCommand(
+                            @$"INSERT INTO {tableName}(
+	                        retailer_id, unit_id, product_name, measure_value, measure_unit, price, price_per_measure, barcode, last_update)
+	                        VALUES (@retailerId, @unitId, @productName, @measureValue, @measureUnit, @price, @pricePerMeasure, @barcode, @lastUpdate);", conn, transaction))
+                        {
+                            cmdInsert.Parameters.Add("@retailerId", NpgsqlTypes.NpgsqlDbType.Integer);
+                            cmdInsert.Parameters.Add("@unitId", NpgsqlTypes.NpgsqlDbType.Integer);
+                            cmdInsert.Parameters.Add("@productName", NpgsqlTypes.NpgsqlDbType.Varchar);
+                            cmdInsert.Parameters.Add("@measureValue", NpgsqlTypes.NpgsqlDbType.Double);
+                            cmdInsert.Parameters.Add("@measureUnit", NpgsqlTypes.NpgsqlDbType.Varchar);
+                            cmdInsert.Parameters.Add("@price", NpgsqlTypes.NpgsqlDbType.Money);
+                            cmdInsert.Parameters.Add("@pricePerMeasure", NpgsqlTypes.NpgsqlDbType.Money);
+                            cmdInsert.Parameters.Add("@barcode", NpgsqlTypes.NpgsqlDbType.Varchar);
+                            cmdInsert.Parameters.Add("@lastUpdate", NpgsqlTypes.NpgsqlDbType.TimestampTz);
+
+
+                            await cmdInsert.PrepareAsync();
+
+                            foreach (var product in products)
+                            {
+                                cmdInsert.Parameters["@retailerId"].Value = product.retailerID;
+                                cmdInsert.Parameters["@unitId"].Value = product.unitID;
+                                cmdInsert.Parameters["productName"].Value = product.productName;
+                                cmdInsert.Parameters["measureValue"].Value = product.measureValue;
+                                cmdInsert.Parameters["measureUnit"].Value = product.measureUnit;
+                                cmdInsert.Parameters["price"].Value = product.price;
+                                cmdInsert.Parameters["pricePerMeasure"].Value = product.pricePerMeasure;
+                                cmdInsert.Parameters["barcode"].Value = product.barcode;
+                                cmdInsert.Parameters["lastUpdate"].Value = product.lastUpdate;
+                                await cmdInsert.ExecuteNonQueryAsync();
+                            }
+
+                            await transaction.CommitAsync();
+                        }
+                    }
+                }
+            }
+            catch (PostgresException ex) 
+            { 
+                _logger.LogError(ex, "Error while truncate insert to ext table");
+
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while truncate insert to ext table");
+            }
         }
 
 
@@ -169,7 +231,7 @@ namespace Prices.WindowsService.CSV_Jobs
                         await using (NpgsqlTransaction transaction = await conn.BeginTransactionAsync())
                         {
                             await using (NpgsqlCommand cmd = new NpgsqlCommand(
-                                @"INSERT INTO data_import.import_logs (retailer_id, unit_id, last_update_date)
+                                @"INSERT INTO ext_import_logs (retailer_id, unit_id, last_update_date)
                               VALUES (@retailerId, @unitId, now())", conn, transaction))
                             {
                                 cmd.Parameters.Add("@retailerId", NpgsqlTypes.NpgsqlDbType.Integer);

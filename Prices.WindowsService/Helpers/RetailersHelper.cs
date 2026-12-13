@@ -25,7 +25,10 @@ namespace Prices.WindowsService.Helpers
         KAUFLAND,
         KONZUM,
         KTC,
-        PLODINE  
+        PLODINE,
+        EUROSPIN,
+        ZOOCITY
+
     }
 
     public class RetailersHelper : IRetailersData
@@ -44,7 +47,7 @@ namespace Prices.WindowsService.Helpers
             {
                 conn.Open();
 
-                string query = "SELECT retailer_id, retailer_name, csv_directory FROM crm.retailer_basic_data WHERE is_active = true";
+                string query = "SELECT retailer_id, retailer_name FROM prices.lkp_retailer_basic_data WHERE is_active = true";
 
                 using (NpgsqlCommand cmd = new NpgsqlCommand(query, conn))
                 {
@@ -55,8 +58,7 @@ namespace Prices.WindowsService.Helpers
                             retailers.Add(new RetailerDataPOCO
                             {
                                 retailerId = reader.GetInt32(reader.GetOrdinal("retailer_id")),
-                                retailerName = reader.GetValue(reader.GetOrdinal("retailer_name")) as string,
-                                csvDirectory = reader.GetValue(reader.GetOrdinal("csv_directory")) as string
+                                retailerName = reader.GetValue(reader.GetOrdinal("retailer_name")) as string
                             });
                         }
                     }

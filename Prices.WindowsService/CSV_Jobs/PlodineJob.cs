@@ -43,7 +43,7 @@ namespace Prices.WindowsService.CSV_Jobs
                         {
                             foreach (var store in stores)
                             {
-                                var csv = zip.Entries.FirstOrDefault(x => x.Name.StartsWith(store.filename, StringComparison.InvariantCultureIgnoreCase));
+                                var csv = zip.Entries.FirstOrDefault(x => x.Name.StartsWith(store.filenameLookup, StringComparison.InvariantCultureIgnoreCase));
                                 if (csv != null)
                                 {
                                     await SaveCsvFromZip(csv, store.retailerID, store.unitID, retailerData.csvDirectory);

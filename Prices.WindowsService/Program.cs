@@ -41,12 +41,13 @@ namespace Prices.WindowsService
                 services.AddHttpClient();
 
                 #region hosted services
-                services.AddHostedService<DMJob>();
-                services.AddHostedService<LidlJob>();
-                services.AddHostedService<KauflandJob>();
-                services.AddHostedService<KonzumJob>();
-                services.AddHostedService<KTCJob>();
-                services.AddHostedService<PlodineJob>();
+                //services.AddHostedService<DMJob>(); //WIP
+                services.AddHostedService<LidlJob>(); //OK
+                services.AddHostedService<KauflandJob>(); //OK
+                services.AddHostedService<KonzumJob>(); //OK
+                services.AddHostedService<KTCJob>(); //OK
+                //services.AddHostedService<PlodineJob>();
+                //services.AddHostedService<ZOOCityJob>(); //WIP
 
                 #endregion hosted services
 
