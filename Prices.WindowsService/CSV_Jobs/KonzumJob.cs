@@ -1,8 +1,11 @@
-﻿using HtmlAgilityPack;
+﻿using DocumentFormat.OpenXml;
+using HtmlAgilityPack;
 using Microsoft.Extensions.Logging;
-using Prices.WindowsService.Database;
 using Prices.WindowsService.Helpers;
 using Prices.WindowsService.POCO;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Prices.WindowsService.Helpers;
 
 namespace Prices.WindowsService.CSV_Jobs
 {
@@ -11,6 +14,7 @@ namespace Prices.WindowsService.CSV_Jobs
         private readonly ILogger<KonzumJob> _logger;
         private readonly string _basePageUrl = "https://www.konzum.hr/cjenici?page=";
         private readonly string _baseDownloadUrl = "https://www.konzum.hr";
+        private readonly string dateFormat = "dd.MM.yyyy.";
 
         public KonzumJob(ILogger<KonzumJob> Logger, BaseJobDependencies Dependencies) 
             : base(Logger, Dependencies)
@@ -33,6 +37,8 @@ namespace Prices.WindowsService.CSV_Jobs
                     List<DownloadsDataPOCO> downloadsData = new List<DownloadsDataPOCO>();
                     List<ImportLog> importLogs = new List<ImportLog>();
 
+                    
+
                     while (!finished)
                     {
                         string _pageUrl = _basePageUrl + page;
@@ -43,10 +49,10 @@ namespace Prices.WindowsService.CSV_Jobs
                         .Where(node => node.GetAttributeValue("class", "").Contains("py-1")).FirstOrDefault();
 
                         string csvDate = downloadElement.Descendants("h4").Where(node => node.GetAttributeValue("class", "").Contains("f-weight-bold")).FirstOrDefault().InnerHtml;
-                        string todaysDate = DateTime.Now.ToString("dd.MM.yyyy.");
+                        string todaysDate = DateTime.Now.ToString(dateFormat);
 
                         IEnumerable<HtmlNode> downloadUrls = downloadElement.Descendants("a")
-                        .Where(node => node.GetAttributeValue("href", "").Contains("/cjenici/download"));
+                        .Where(node => node.GetAttributeValue("href", "").Contains(".CSV"));
 
                         if (!downloadUrls.Any() || csvDate != todaysDate)
                         {
@@ -65,21 +71,60 @@ namespace Prices.WindowsService.CSV_Jobs
                         page++;
                     }
 
+                    List<ProductPOCO> products = new List<ProductPOCO>();
+                    DateTime lastUpdate = ProductHelpers.TodayAsLastUpdate();
+
                     foreach (RetailerBusinessUnitPOCO store in stores)
                     {
-                        var downloadData = downloadsData.Where(x => x.innerHtml.Contains(store.filename, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
+                        var downloadData = downloadsData.Where(x => x.innerHtml.Contains(store.filenameLookup, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
 
                         if (downloadData != null)
                         {
-                            await DownloadCSVAsync(_baseDownloadUrl + downloadData.hrefDownload, store.retailerID, store.unitID, retailerData.csvDirectory);
+                            await using var stream = await _httpClient.GetStreamAsync(downloadData.hrefDownload);
+                            using var reader = new StreamReader(stream);
+
+                            await reader.ReadLineAsync();
+
+                            string? line;
+
+                            while ((line = await reader.ReadLineAsync()) != null)
+                            {
+                                if (String.IsNullOrWhiteSpace(line))
+                                {
+                                    continue;
+                                }
+
+                                var columns = line.Split(',');
+
+                                string barcode = columns[9];
+
+                                if (!String.IsNullOrEmpty(barcode))
+                                {
+                                    ProductPOCO product = new ProductPOCO();
+                                    product.retailerID = store.retailerID;
+                                    product.unitID = store.unitID;
+                                    product.productName = columns[0];
+                                    product.measureValue = ProductHelpers.ExtractDouble(columns[3]);
+                                    product.measureUnit = columns[4];
+                                    product.price = ProductHelpers.ToDecimal(columns[5]);
+                                    product.pricePerMeasure = ProductHelpers.ToDecimal(columns[8]);
+                                    product.barcode = barcode;
+                                    product.lastUpdate = lastUpdate;
+
+                                    products.Add(product);
+                                }
+                            }
 
                             importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID});
                         }
                     }
 
-                    if (importLogs.Any())
+                    if (products.Any())
                     {
+                        await InsertData(products, "ext_pricelist_konzum");
+
                         await InsertImportLogs(importLogs);
+
                         SetSleepMinutes(1440);
                     }
                 }

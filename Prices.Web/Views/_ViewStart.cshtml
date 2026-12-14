@@ -1,0 +1,9 @@
+﻿@if (!User.Identity.IsAuthenticated)
+{
+    Layout = "_LayoutMaster";
+}
+else
+{
+    Layout = "_LayoutBasic";
+
+}

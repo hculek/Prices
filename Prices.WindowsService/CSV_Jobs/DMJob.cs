@@ -16,7 +16,7 @@ namespace Prices.WindowsService.CSV_Jobs
         private readonly ILogger<DMJob> _logger;
         private readonly string _basePageUrl = "https://www.dm.hr/novo/promocije/nove-oznake-cijena-i-vazeci-cjenik-u-dm-u-2906632";
 
-        public DMJob(ILogger<DMJob> Logger, BaseJobDependencies Dependencies) 
+        public DMJob(ILogger<DMJob> Logger, BaseJobDependencies Dependencies)
             : base(Logger, Dependencies)
         {
             _logger = Logger;
@@ -32,23 +32,50 @@ namespace Prices.WindowsService.CSV_Jobs
 
                 if (retailerData != null)
                 {
-                    string csvText = string.Empty;
+                    string downloadUrl = await GetCsvDownloadUrl();
 
-                    using (MemoryStream documentStream = await GetExcelDocumentStreamAsync())
-                    {
-                        csvText = await GetCsvTextAsync(documentStream);
-                    }
-
-                    if (!string.IsNullOrEmpty(csvText))
+                    if (!string.IsNullOrEmpty(downloadUrl))
                     {
                         List<ImportLog> importLogs = new List<ImportLog>();
+                        List<ProductPOCO> products = new List<ProductPOCO>();
+                        DateTime lastUpdate = ProductHelpers.TodayAsLastUpdate();
 
-                        using (var csvFile = File.CreateText(retailerData.csvDirectory + "\\" + retailerData.retailerId + ".csv"))
+                        await using var stream = await _httpClient.GetStreamAsync(downloadUrl);
+                        using var reader = new StreamReader(stream);
+
+                        await reader.ReadLineAsync();
+
+                        string? line;
+
+                        while ((line = await reader.ReadLineAsync()) != null)
                         {
-                            await csvFile.WriteAsync(csvText);
+                            if (String.IsNullOrWhiteSpace(line))
+                            {
+                                continue;
+                            }
 
-                            importLogs.Add(new ImportLog { retailerID = retailerData.retailerId });
+                            var columns = line.Split(';');
+
+                            string barcode = columns[8];
+
+                            if (!String.IsNullOrEmpty(barcode)) //TODO + baza
+                            {
+                                ProductPOCO product = new ProductPOCO();
+                                product.retailerID = retailerData.retailerId;
+                                //product.unitID = store.unitID;
+                                product.productName = columns[0];
+                                product.measureValue = ProductHelpers.ExtractDouble(columns[3], true);
+                                product.measureUnit = columns[4];
+                                product.price = ProductHelpers.ToDecimal(columns[5], true);
+                                product.pricePerMeasure = ProductHelpers.ToDecimal(columns[7], true);
+                                product.barcode = barcode;
+                                product.lastUpdate = lastUpdate;
+
+                                products.Add(product);
+                            }
                         }
+
+                        //importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID });
 
                         await InsertImportLogs(importLogs);
                         SetSleepMinutes(1440);
@@ -61,7 +88,7 @@ namespace Prices.WindowsService.CSV_Jobs
             }
         }
 
-        private async Task<MemoryStream> GetExcelDocumentStreamAsync()
+        private async Task<string> GetCsvDownloadUrl()
         {
             using (var playwright = await Playwright.CreateAsync())
             {
@@ -81,13 +108,14 @@ namespace Prices.WindowsService.CSV_Jobs
                     var anchors = page.Locator("a");
                     int anchorCount = await anchors.CountAsync();
 
-                    string todaysDate = DateTime.Now.ToString("dd.M.yyyy");
+                    //string todaysDate = DateTime.Now.ToString("yyyyMMdd");
+                    string todaysDate = DateTime.Now.ToString("20261204");
 
                     for (int i = 0; i < anchorCount; i++)
                     {
                         var anchor = anchors.Nth(i);
                         var text = await anchor.InnerTextAsync();
-                        if (text.StartsWith("Važeći cjenik dm_", StringComparison.OrdinalIgnoreCase)
+                        if (text.StartsWith("94124811986_ZA_SVA_PRODAJNA_MJESTA", StringComparison.OrdinalIgnoreCase)
                             && text.Contains(todaysDate))
                         {
                             href = await anchor.First.GetAttributeAsync("href");
@@ -97,28 +125,11 @@ namespace Prices.WindowsService.CSV_Jobs
 
                     if (String.IsNullOrEmpty(href))
                     {
-                        _logger.LogInformation($"{_jobName} excel download link was not found.");
+                        _logger.LogInformation($"{_jobName} CSV download link was not found.");
                         return null;
                     }
 
-                    var requestContext = await playwright.APIRequest.NewContextAsync(new()
-                    {
-                        StorageState = await context.StorageStateAsync()
-                    });
-
-                    var response = await requestContext.GetAsync(href);
-
-                    if (!response.Ok)
-                    {
-                        _logger.LogInformation($"{_jobName} excel download response was not OK.");
-                        return null;
-                    }
-
-                    var bytes = await response.BodyAsync();
-                    var memoryStream = new MemoryStream();
-                    await memoryStream.WriteAsync(bytes, 0, bytes.Length);
-                    memoryStream.Position = 0;
-                    return memoryStream;
+                    return href;
                 }
             }
         }
@@ -201,7 +212,7 @@ namespace Prices.WindowsService.CSV_Jobs
                                         sbRowText.Append(String.Format("{0};", cell.InnerText.Trim()));
                                         break;
                                 }
-                            }  
+                            }
                         }
 
                         sbCsvText.AppendLine(sbRowText.ToString().TrimEnd(';'));
