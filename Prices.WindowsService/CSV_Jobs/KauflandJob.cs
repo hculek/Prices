@@ -40,7 +40,7 @@ namespace Prices.WindowsService.CSV_Jobs
 
                     foreach (var store in stores)
                     {
-                        var storeDownloads = storesDownloads.Where(x => x.label.StartsWith(store.filenameLookup, StringComparison.InvariantCultureIgnoreCase)).TakeLast(_downloadDays);
+                        var storeDownloads = storesDownloads.Where(x => x.label.Contains(store.filenameLookup, StringComparison.InvariantCultureIgnoreCase)).TakeLast(_downloadDays);
 
                         string downloadUrl = ExtractTodaysDownloadUrl(storeDownloads);
 
@@ -151,9 +151,11 @@ namespace Prices.WindowsService.CSV_Jobs
         public string ExtractTodaysDownloadUrl(IEnumerable<Store> storeDownloads, double? day = 0)
         {
             string downloadUrl = string.Empty;
-            var currentDate = DateTime.Today.AddDays(-day.Value).ToString("ddMMyyyy");
+            int availableCount = storeDownloads.Count();
 
-            for (int i = _downloadDays - 1; i >= 0; i--)
+            var currentDate = DateTime.Today.AddDays(-day.Value).ToString("yyyyMMdd");
+
+            for (int i = availableCount - 1; i >= 0; i--)
             {
                 var storeDownload = storeDownloads.ElementAt(i);
 
@@ -169,7 +171,7 @@ namespace Prices.WindowsService.CSV_Jobs
 
             if (string.IsNullOrEmpty(downloadUrl))
             {
-                if (day < _downloadDays)
+                if (day < availableCount)
                 {
                     day++;
                     downloadUrl = ExtractTodaysDownloadUrl(storeDownloads, day);
