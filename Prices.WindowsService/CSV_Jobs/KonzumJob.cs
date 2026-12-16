@@ -94,7 +94,8 @@ namespace Prices.WindowsService.CSV_Jobs
                                     continue;
                                 }
 
-                                var columns = line.Split(',');
+                                var columns = line.Split(';');
+
 
                                 string barcode = columns[9];
 
@@ -113,6 +114,7 @@ namespace Prices.WindowsService.CSV_Jobs
 
                                     products.Add(product);
                                 }
+
                             }
 
                             importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID});
