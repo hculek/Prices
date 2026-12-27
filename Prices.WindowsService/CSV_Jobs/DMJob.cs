@@ -108,8 +108,7 @@ namespace Prices.WindowsService.CSV_Jobs
                     var anchors = page.Locator("a");
                     int anchorCount = await anchors.CountAsync();
 
-                    //string todaysDate = DateTime.Now.ToString("yyyyMMdd");
-                    string todaysDate = DateTime.Now.ToString("20261224");
+                    string todaysDate = DateTime.Now.ToString("yyyyMMdd");
 
                     for (int i = 0; i < anchorCount; i++)
                     {
