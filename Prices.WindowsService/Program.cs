@@ -41,7 +41,7 @@ namespace Prices.WindowsService
                 services.AddHttpClient();
 
                 #region hosted services
-                //services.AddHostedService<DMJob>(); //WIP
+                services.AddHostedService<DMJob>(); //OK
                 services.AddHostedService<LidlJob>(); //OK
                 services.AddHostedService<KauflandJob>(); //OK
                 services.AddHostedService<KonzumJob>(); //OK
