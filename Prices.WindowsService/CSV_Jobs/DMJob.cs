@@ -1,4 +1,5 @@
-﻿using DocumentFormat.OpenXml.Packaging;
+﻿using CsvHelper;
+using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
@@ -30,8 +31,13 @@ namespace Prices.WindowsService.CSV_Jobs
             {
                 RetailerDataPOCO retailerData = await GetRetailerBasicDataAsync(RetailersEnum.DM);
 
-                if (retailerData != null)
+                List<RetailerBusinessUnitPOCO> stores = await GetStoresAsync(retailerData.retailerId);
+
+                if (stores.Any())
                 {
+                    //all DM stores have same pricelist
+                    var store = stores.Where(x => x.unitID == 9).First();
+
                     string downloadUrl = await GetCsvDownloadUrl();
 
                     if (!string.IsNullOrEmpty(downloadUrl))
@@ -41,44 +47,38 @@ namespace Prices.WindowsService.CSV_Jobs
                         DateTime lastUpdate = ProductHelpers.TodayAsLastUpdate();
 
                         await using var stream = await _httpClient.GetStreamAsync(downloadUrl);
-                        using var reader = new StreamReader(stream);
+                        
+                        using var reader = CsvReader.Create(stream);
 
-                        await reader.ReadLineAsync();
-
-                        string? line;
-
-                        while ((line = await reader.ReadLineAsync()) != null)
+                        while (reader.Read())
                         {
-                            if (String.IsNullOrWhiteSpace(line))
-                            {
-                                continue;
-                            }
+                            string barcode = reader.GetString("barkod");
 
-                            var columns = line.Split(';');
-
-                            string barcode = columns[8];
-
-                            if (!String.IsNullOrEmpty(barcode)) //TODO + baza
+                            if (!String.IsNullOrEmpty(barcode)) 
                             {
                                 ProductPOCO product = new ProductPOCO();
-                                product.retailerID = retailerData.retailerId;
-                                //product.unitID = store.unitID;
-                                product.productName = columns[0];
-                                product.measureValue = ProductHelpers.ExtractDouble(columns[3], true);
-                                product.measureUnit = columns[4];
-                                product.price = ProductHelpers.ToDecimal(columns[5], true);
-                                product.pricePerMeasure = ProductHelpers.ToDecimal(columns[7], true);
+                                product.retailerID = store.retailerID;
+                                product.unitID = store.unitID;
+                                product.productName = reader.GetString("naziv");
+                                product.measureValue = ProductHelpers.ExtractDouble(reader.GetString("neto količina"), true);
+                                product.measureUnit = reader.GetString("jedinica mjere");
+                                product.price = ProductHelpers.ToDecimal(reader.GetString("maloprodajna cijena"), true);
+                                product.pricePerMeasure = ProductHelpers.ToDecimal(reader.GetString("cijena za jedinicu mjere"), true);
                                 product.barcode = barcode;
                                 product.lastUpdate = lastUpdate;
 
                                 products.Add(product);
+
                             }
                         }
 
-                        //importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID });
+                        if (products.Any())
+                        {
+                            await InsertData(products, "ext_pricelist_dm");
 
-                        await InsertImportLogs(importLogs);
-                        SetSleepMinutes(1440);
+                            await InsertImportLogs(importLogs);
+                            SetSleepMinutes(1440);
+                        }  
                     }
                 }
             }
@@ -103,19 +103,19 @@ namespace Prices.WindowsService.CSV_Jobs
                     string href = String.Empty;
 
                     await page.GotoAsync(_basePageUrl);
-                    await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+                    //await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
                     await page.WaitForSelectorAsync("a", new PageWaitForSelectorOptions { Timeout = 3000 });
                     var anchors = page.Locator("a");
                     int anchorCount = await anchors.CountAsync();
 
                     //string todaysDate = DateTime.Now.ToString("yyyyMMdd");
-                    string todaysDate = DateTime.Now.ToString("20261204");
+                    string todaysDate = DateTime.Now.ToString("20261224");
 
                     for (int i = 0; i < anchorCount; i++)
                     {
                         var anchor = anchors.Nth(i);
                         var text = await anchor.InnerTextAsync();
-                        if (text.StartsWith("94124811986_ZA_SVA_PRODAJNA_MJESTA", StringComparison.OrdinalIgnoreCase)
+                        if (text.StartsWith("94124811986", StringComparison.OrdinalIgnoreCase)
                             && text.Contains(todaysDate))
                         {
                             href = await anchor.First.GetAttributeAsync("href");

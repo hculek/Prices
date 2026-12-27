@@ -94,7 +94,8 @@ namespace Prices.WindowsService.CSV_Jobs
                                     continue;
                                 }
 
-                                var columns = line.Split(',');
+                                var columns = line.Split(';');
+
 
                                 string barcode = columns[9];
 
@@ -104,15 +105,16 @@ namespace Prices.WindowsService.CSV_Jobs
                                     product.retailerID = store.retailerID;
                                     product.unitID = store.unitID;
                                     product.productName = columns[0];
-                                    product.measureValue = ProductHelpers.ExtractDouble(columns[3]);
+                                    product.measureValue = ProductHelpers.ExtractDouble(columns[3], true);
                                     product.measureUnit = columns[4];
-                                    product.price = ProductHelpers.ToDecimal(columns[5]);
-                                    product.pricePerMeasure = ProductHelpers.ToDecimal(columns[8]);
+                                    product.price = ProductHelpers.ToDecimal(columns[5], true);
+                                    product.pricePerMeasure = ProductHelpers.ToDecimal(columns[7], true);
                                     product.barcode = barcode;
                                     product.lastUpdate = lastUpdate;
 
                                     products.Add(product);
                                 }
+
                             }
 
                             importLogs.Add(new ImportLog { retailerID = store.retailerID, unitID = store.unitID});
